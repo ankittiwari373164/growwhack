@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Groww Short Bot — Monitor</title>
+<style>
+  /* ─── Config note: this is a read-mostly dashboard. See the config block below. ─── */
+  :root{
+    --bg:#13161C; --panel:#1B1F28; --panel-2:#212635;
+    --ink:#E8E4DA; --muted:#7A828F; --line:#2A2F3C;
+    --amber:#E0A458; --up:#5FB89A; --down:#D2685E;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:var(--sans); line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    padding:24px 16px 60px;
+  }
+  .wrap{max-width:760px; margin:0 auto}
+
+  /* Header / tape */
+  header{display:flex; align-items:baseline; justify-content:space-between;
+    gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line); flex-wrap:wrap}
+  h1{font-size:15px; font-weight:600; letter-spacing:.08em; text-transform:uppercase;
+    margin:0; color:var(--ink)}
+  h1 .glyph{color:var(--amber)}
+  .pulse{display:inline-flex; align-items:center; gap:7px; font-family:var(--mono);
+    font-size:12px; color:var(--muted)}
+  .dot{width:8px; height:8px; border-radius:50%; background:var(--muted); transition:background .3s}
+  .dot.live{background:var(--up)}
+  .dot.beat{animation:beat .9s ease-out}
+  @keyframes beat{0%{box-shadow:0 0 0 0 rgba(95,184,154,.5)}100%{box-shadow:0 0 0 9px rgba(95,184,154,0)}}
+  @media (prefers-reduced-motion:reduce){.dot.beat{animation:none}}
+
+  /* Status strip */
+  .strip{display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:18px 0}
+  .cell{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px}
+  .cell .k{font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+  .cell .v{font-family:var(--mono); font-size:22px; margin-top:4px}
+  .badge{display:inline-block; font-family:var(--mono); font-size:11px; padding:2px 8px;
+    border-radius:5px; letter-spacing:.05em}
+  .badge.dry{background:rgba(224,164,88,.15); color:var(--amber); border:1px solid rgba(224,164,88,.4)}
+  .badge.live{background:rgba(210,104,94,.15); color:var(--down); border:1px solid rgba(210,104,94,.45)}
+
+  /* Position card with price ladder */
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:18px}
+  .card h2{font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted);
+    margin:0 0 14px; font-weight:600}
+  .pos-head{display:flex; align-items:baseline; gap:12px; margin-bottom:18px; flex-wrap:wrap}
+  .sym{font-family:var(--mono); font-size:26px; font-weight:600}
+  .short-tag{font-family:var(--mono); font-size:11px; color:var(--down);
+    border:1px solid rgba(210,104,94,.45); border-radius:5px; padding:2px 8px}
+  .qty{color:var(--muted); font-family:var(--mono); font-size:13px}
+
+  .ladder{display:grid; grid-template-columns:90px 1fr auto; row-gap:2px; align-items:center;
+    font-family:var(--mono); font-size:14px}
+  .ladder .lab{color:var(--muted); font-size:11px; letter-spacing:.05em; text-transform:uppercase}
+  .ladder .bar{height:2px; background:var(--line); position:relative; margin:0 12px}
+  .rung-sl .bar{background:linear-gradient(90deg,transparent,rgba(210,104,94,.5))}
+  .rung-tg .bar{background:linear-gradient(90deg,transparent,rgba(95,184,154,.5))}
+  .rung-ltp{padding:6px 0}
+  .rung-ltp .price{font-size:20px}
+  .price.up{color:var(--up)} .price.down{color:var(--down)}
+  .pnl{font-family:var(--mono); font-size:15px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line);
+    display:flex; justify-content:space-between}
+  .pnl .amt.up{color:var(--up)} .pnl .amt.down{color:var(--down)}
+
+  /* Candidates */
+  table{width:100%; border-collapse:collapse; font-family:var(--mono); font-size:13px}
+  th{text-align:left; color:var(--muted); font-weight:500; font-size:11px; letter-spacing:.05em;
+    text-transform:uppercase; padding:6px 8px; border-bottom:1px solid var(--line)}
+  td{padding:7px 8px; border-bottom:1px solid var(--panel-2)}
+  td.r,th.r{text-align:right}
+  .reasons{color:var(--muted); font-family:var(--sans); font-size:12px}
+
+  /* Controls */
+  .controls{display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:6px}
+  button{font-family:var(--sans); font-size:13px; font-weight:500; cursor:pointer;
+    border-radius:8px; padding:9px 16px; border:1px solid var(--line); background:var(--panel-2); color:var(--ink)}
+  button:focus-visible{outline:2px solid var(--amber); outline-offset:2px}
+  button.kill{background:rgba(210,104,94,.12); border-color:rgba(210,104,94,.5); color:var(--down)}
+  button.kill:hover{background:rgba(210,104,94,.2)}
+  button.clear{color:var(--muted)}
+  .note{color:var(--muted); font-size:12px; margin-top:10px; font-family:var(--mono)}
+
+  /* Empty / error states */
+  .state{background:var(--panel); border:1px dashed var(--line); border-radius:14px;
+    padding:28px 22px; text-align:center; color:var(--muted)}
+  .state strong{color:var(--ink); display:block; margin-bottom:8px; font-size:15px}
+  .state code{font-family:var(--mono); color:var(--amber); font-size:12px;
+    background:var(--panel-2); padding:2px 6px; border-radius:4px}
+  .state ol{text-align:left; max-width:440px; margin:14px auto 0; font-size:13px; line-height:1.8}
+  .err{color:var(--down)}
+  .hidden{display:none}
+  .ts{font-family:var(--mono); font-size:11px; color:var(--muted); text-align:right; margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1><span class="glyph">▾</span> Groww Short Bot</h1>
+    <span class="pulse"><span class="dot" id="dot"></span><span id="conn">connecting…</span></span>
+  </header>
+
+  <!-- SETUP STATE (shown if tokens not filled in) -->
+  <div class="state" id="setup">
+    <strong>Connect your store</strong>
+    Open this file and set <code>UPSTASH_URL</code> and <code>UPSTASH_READ_TOKEN</code> in the script.
+    <ol>
+      <li>Create a free database at <code>upstash.com</code> → Redis.</li>
+      <li>Copy the <code>UPSTASH_REDIS_REST_URL</code> and a token.</li>
+      <li>Paste the same URL + a write token into the Groww Cloud script's <code>STATE_STORE_URL</code> / <code>STATE_STORE_TOKEN</code>.</li>
+      <li>Paste the URL + a read-only token here, redeploy.</li>
+    </ol>
+  </div>
+
+  <!-- LIVE DASHBOARD -->
+  <div id="live" class="hidden">
+    <div class="strip">
+      <div class="cell"><div class="k">Mode</div><div class="v"><span id="mode" class="badge dry">—</span></div></div>
+      <div class="cell"><div class="k">Budget</div><div class="v" id="budget">—</div></div>
+      <div class="cell"><div class="k">Session P&amp;L</div><div class="v" id="pnl-total">—</div></div>
+    </div>
+
+    <!-- Position or no-position -->
+    <div class="card" id="pos-card">
+      <h2>Open position</h2>
+      <div id="no-pos" class="state" style="border:none;padding:14px 0">
+        <strong style="font-size:14px">No open position</strong>
+        Flat. Waiting for the next signal.
+      </div>
+      <div id="pos" class="hidden">
+        <div class="pos-head">
+          <span class="sym" id="p-sym">—</span>
+          <span class="short-tag">SHORT</span>
+          <span class="qty" id="p-qty">—</span>
+        </div>
+        <div class="ladder">
+          <div class="lab">Stoploss</div><div class="bar rung-sl-bar"></div><div id="p-sl">—</div>
+          <div class="lab">Live</div><div class="rung-ltp"><span class="price" id="p-ltp">—</span></div><div></div>
+          <div class="lab">Target</div><div class="bar rung-tg-bar"></div><div id="p-tg">—</div>
+        </div>
+        <div class="pnl"><span>Unrealised</span><span class="amt" id="p-pnl">—</span></div>
+      </div>
+    </div>
+
+    <!-- Candidates -->
+    <div class="card">
+      <h2>Last scan — candidates</h2>
+      <div id="no-cands" class="reasons">No candidates from the last scan.</div>
+      <table id="cands-table" class="hidden">
+        <thead><tr><th>Symbol</th><th class="r">LTP</th><th class="r">Score</th><th>Why</th></tr></thead>
+        <tbody id="cands-body"></tbody>
+      </table>
+    </div>
+
+    <!-- Controls -->
+    <div class="card">
+      <h2>Controls</h2>
+      <div class="controls">
+        <button class="kill" id="kill">Halt bot</button>
+        <button class="clear" id="resume">Clear halt</button>
+      </div>
+      <div class="note" id="ctrl-note">The bot reads this halt flag on its next loop (every ~2s while in a trade).</div>
+    </div>
+
+    <div class="ts" id="updated">—</div>
+  </div>
+
+</div>
+
+<script>
+/* ════════════════════════════════════════════════════════════════════
+   CONFIG — fill these in.
+   - UPSTASH_URL        : your Upstash Redis REST URL (https://xxxx.upstash.io)
+   - UPSTASH_READ_TOKEN : a token used to READ state for display
+   - UPSTASH_WRITE_TOKEN: optional, only needed for the Halt button.
+   SECURITY: anything here is visible to anyone who opens this page's source.
+   These tokens only touch the bot's STATE store (P&L, position, a halt flag) —
+   never your Groww account or money. Still, keep the deployed URL private,
+   and use a read-only token for READ to limit exposure.
+   ════════════════════════════════════════════════════════════════════ */
+const UPSTASH_URL         = "https://tolerant-cub-119988.upstash.io";   // e.g. "https://us1-xxxx.upstash.io"
+const UPSTASH_READ_TOKEN  = "ggAAAAAAAdS0AAIgcDEH14dmib8h3jurQDN_3TREjOo4zuck5rkbtXyqXBAjWA";   // read-only token
+const UPSTASH_WRITE_TOKEN = "gQAAAAAAAdS0AAIgcDE4YTMwMjkwZmFlMjY0MjExODU0OTdlMzVkMmM2NTMyMggit in";   // leave "" to hide write actions
+
+const STATE_KEY = "groww_bot_state";
+const KILL_KEY  = "groww_bot_kill";
+const POLL_MS   = 4000;
+
+const $ = id => document.getElementById(id);
+const fmt = n => (n==null||isNaN(n)) ? "—" : "₹" + Number(n).toLocaleString("en-IN",{maximumFractionDigits:2});
+const signed = n => (n==null||isNaN(n)) ? "—" : (n>=0?"+":"") + "₹" + Math.abs(n).toLocaleString("en-IN",{maximumFractionDigits:1});
+
+const configured = UPSTASH_URL && UPSTASH_READ_TOKEN;
+if (!configured){ $("setup").classList.remove("hidden"); }
+else { $("setup").classList.add("hidden"); $("live").classList.remove("hidden"); }
+
+if (!UPSTASH_WRITE_TOKEN){
+  $("kill").classList.add("hidden"); $("resume").classList.add("hidden");
+  $("ctrl-note").textContent = "Add a write token in the script to enable the halt button.";
+}
+
+async function redis(path, token){
+  const r = await fetch(`${UPSTASH_URL}/${path}`, { headers:{ Authorization:`Bearer ${token}` }});
+  if(!r.ok) throw new Error(`store ${r.status}`);
+  return (await r.json()).result;
+}
+
+function setConn(ok, msg){
+  const dot = $("dot");
+  dot.classList.toggle("live", ok);
+  if(ok){ dot.classList.remove("beat"); void dot.offsetWidth; dot.classList.add("beat"); }
+  $("conn").textContent = msg;
+  $("conn").classList.toggle("err", !ok);
+}
+
+function render(s){
+  // Mode
+  const live = s.mode && s.mode.toUpperCase().includes("LIVE");
+  const m = $("mode"); m.textContent = live ? "LIVE" : "DRY RUN";
+  m.className = "badge " + (live ? "live" : "dry");
+  $("budget").textContent = fmt(s.budget);
+  const pt = $("pnl-total"); pt.textContent = signed(s.pnl);
+  pt.className = "v " + (s.pnl>=0 ? "" : "");
+
+  // Position
+  const t = s.trade;
+  if (t && t.symbol){
+    $("no-pos").classList.add("hidden"); $("pos").classList.remove("hidden");
+    $("p-sym").textContent = t.symbol;
+    $("p-qty").textContent = `× ${t.qty}`;
+    $("p-sl").textContent = fmt(t.sl);
+    $("p-tg").textContent = fmt(t.target);
+    const ltp = t.ltp!=null ? t.ltp : t.entry;
+    const lp = $("p-ltp"); lp.textContent = fmt(ltp);
+    // For a short: falling (below entry) is good
+    const good = ltp <= t.entry;
+    lp.className = "price " + (good ? "up" : "down");
+    const pe = $("p-pnl"); pe.textContent = signed(t.live_pnl);
+    pe.className = "amt " + ((t.live_pnl??0) >= 0 ? "up" : "down");
+  } else {
+    $("pos").classList.add("hidden"); $("no-pos").classList.remove("hidden");
+  }
+
+  // Candidates
+  const cs = s.candidates || [];
+  if (cs.length){
+    $("no-cands").classList.add("hidden");
+    $("cands-table").classList.remove("hidden");
+    $("cands-body").innerHTML = cs.map(c =>
+      `<tr><td>${c.symbol}</td><td class="r">${fmt(c.ltp)}</td><td class="r">${c.score}</td>`+
+      `<td class="reasons">${(c.reasons||[]).join(", ")}</td></tr>`).join("");
+  } else {
+    $("cands-table").classList.add("hidden"); $("no-cands").classList.remove("hidden");
+  }
+
+  // Updated
+  if (s.updated){
+    const d = new Date(s.updated);
+    const secs = Math.round((Date.now()-d.getTime())/1000);
+    $("updated").textContent = `last update ${secs}s ago · ${d.toLocaleTimeString("en-IN")}`;
+  }
+}
+
+async function poll(){
+  try{
+    const raw = await redis(`get/${STATE_KEY}`, UPSTASH_READ_TOKEN);
+    if(raw){ render(JSON.parse(raw)); setConn(true, "connected"); }
+    else { setConn(true, "waiting for first run"); }
+  }catch(e){ setConn(false, "store unreachable"); }
+}
+
+$("kill").addEventListener("click", async () => {
+  if(!confirm("Halt the bot? It will square off and stop on its next loop.")) return;
+  try{ await redis(`set/${KILL_KEY}/1`, UPSTASH_WRITE_TOKEN); $("ctrl-note").textContent="Halt flag set. Bot will exit on its next loop."; }
+  catch(e){ $("ctrl-note").textContent="Could not set halt flag — check the write token."; }
+});
+$("resume").addEventListener("click", async () => {
+  try{ await redis(`set/${KILL_KEY}/0`, UPSTASH_WRITE_TOKEN); $("ctrl-note").textContent="Halt cleared. Next scheduled run can trade again."; }
+  catch(e){ $("ctrl-note").textContent="Could not clear halt flag — check the write token."; }
+});
+
+if (configured){ poll(); setInterval(poll, POLL_MS); }
+</script>
+</body>
+</html>
